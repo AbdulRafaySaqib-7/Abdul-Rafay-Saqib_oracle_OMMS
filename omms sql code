@@ -1,0 +1,576 @@
+BEGIN
+    FOR t IN (
+        SELECT table_name FROM user_tables
+        WHERE table_name IN (
+            'AUDITLOG','NOTIFICATION','CARTITEM','CART',
+            'REVIEW','ORDERITEM','PAYMENT','ORDER_HEADER',
+            'SHIPPINGADDRESS','DISCOUNT','PRODUCT',
+            'CATEGORY','SUPPLIER','EMPLOYEE','CUSTOMER'
+        )
+        ORDER BY CASE table_name
+            WHEN 'AUDITLOG'        THEN 1
+            WHEN 'NOTIFICATION'    THEN 2
+            WHEN 'CARTITEM'        THEN 3
+            WHEN 'CART'            THEN 4
+            WHEN 'REVIEW'          THEN 5
+            WHEN 'ORDERITEM'       THEN 6
+            WHEN 'PAYMENT'         THEN 7
+            WHEN 'ORDER_HEADER'    THEN 8
+            WHEN 'SHIPPINGADDRESS' THEN 9
+            WHEN 'DISCOUNT'        THEN 10
+            WHEN 'PRODUCT'         THEN 11
+            WHEN 'CATEGORY'        THEN 12
+            WHEN 'SUPPLIER'        THEN 13
+            WHEN 'EMPLOYEE'        THEN 14
+            WHEN 'CUSTOMER'        THEN 15
+        END
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || t.table_name || ' CASCADE CONSTRAINTS';
+    END LOOP;
+END;
+
+
+
+BEGIN
+    FOR s IN (
+        SELECT sequence_name FROM user_sequences
+        WHERE sequence_name IN (
+            'SEQ_CUSTOMER','SEQ_EMPLOYEE','SEQ_SUPPLIER','SEQ_CATEGORY',
+            'SEQ_PRODUCT','SEQ_DISCOUNT','SEQ_ADDRESS','SEQ_ORDER',
+            'SEQ_ORDERITEM','SEQ_PAYMENT','SEQ_REVIEW','SEQ_CART',
+            'SEQ_CARTITEM','SEQ_AUDITLOG','SEQ_NOTIF'
+        )
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP SEQUENCE ' || s.sequence_name;
+    END LOOP;
+END;
+
+
+
+CREATE SEQUENCE seq_customer  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_employee  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_supplier  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_category  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_product   START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_discount  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_address   START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_order     START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_orderitem START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_payment   START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_review    START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_cart      START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_cartitem  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_auditlog  START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_notif     START WITH 1 INCREMENT BY 1;
+
+
+
+
+CREATE TABLE Customer (
+    CustomerID   NUMBER,
+    FirstName    VARCHAR2(50)  NOT NULL,
+    LastName     VARCHAR2(50)  NOT NULL,
+    Email        VARCHAR2(100) NOT NULL,
+    Phone        VARCHAR2(20),
+    City         VARCHAR2(50),
+    Country      VARCHAR2(50)  DEFAULT 'Pakistan',
+    PasswordHash VARCHAR2(255) NOT NULL,
+    CreatedAt    DATE          DEFAULT SYSDATE,
+    Status       VARCHAR2(10)  DEFAULT 'Active',
+    CONSTRAINT pk_customer     PRIMARY KEY (CustomerID),
+    CONSTRAINT uq_cust_email   UNIQUE (Email),
+    CONSTRAINT chk_cust_status CHECK (Status IN ('Active','Inactive','Banned'))
+   
+);
+
+
+CREATE TABLE Employee (
+    EmployeeID  NUMBER,
+    FirstName   VARCHAR2(50)  NOT NULL,
+    LastName    VARCHAR2(50)  NOT NULL,
+    Email       VARCHAR2(100) NOT NULL,
+    Role        VARCHAR2(30)  NOT NULL,
+    CONSTRAINT pk_employee    PRIMARY KEY (EmployeeID),
+    CONSTRAINT uq_emp_email   UNIQUE (Email),
+    CONSTRAINT chk_emp_role   CHECK (Role IN ('Admin','Manager','Support','Warehouse','Finance'))
+);
+
+
+
+
+
+CREATE TABLE Supplier (
+    SupplierID    NUMBER,
+    CompanyName   VARCHAR2(100) NOT NULL,
+    ContactName   VARCHAR2(100),
+    Email         VARCHAR2(100) NOT NULL,
+    Phone         VARCHAR2(20),
+    Address       VARCHAR2(200),
+    City          VARCHAR2(50),
+    Country       VARCHAR2(50)  DEFAULT 'Pakistan',
+    Rating        NUMBER(3,2),
+    ContractStart DATE,
+    ContractEnd   DATE,
+    CONSTRAINT pk_supplier         PRIMARY KEY (SupplierID),
+    CONSTRAINT uq_supplier_email   UNIQUE (Email),
+    CONSTRAINT chk_supplier_rating CHECK (Rating BETWEEN 0 AND 5 OR Rating IS NULL)
+   
+);
+
+
+
+
+CREATE TABLE Category (
+    CategoryID       NUMBER,
+    CategoryName     VARCHAR2(100) NOT NULL,
+    ParentCategoryID NUMBER,
+    CONSTRAINT pk_category      PRIMARY KEY (CategoryID),
+    CONSTRAINT uq_category_name UNIQUE (CategoryName),
+    CONSTRAINT fk_cat_parent    FOREIGN KEY (ParentCategoryID) REFERENCES Category(CategoryID)
+);
+
+CREATE TABLE Product (
+    ProductID     NUMBER,
+    ProductName   VARCHAR2(200) NOT NULL,
+    Price         NUMBER(10,2)  NOT NULL,
+    StockQuantity NUMBER(10)    DEFAULT 0,
+    CategoryID    NUMBER        NOT NULL,
+    SupplierID    NUMBER,
+    Rating        NUMBER(3,2)   DEFAULT 0,
+    IsAvailable   CHAR(1)       DEFAULT 'Y',
+    CONSTRAINT pk_product          PRIMARY KEY (ProductID),
+    CONSTRAINT fk_product_cat      FOREIGN KEY (CategoryID) REFERENCES Category(CategoryID),
+    CONSTRAINT fk_product_sup      FOREIGN KEY (SupplierID) REFERENCES Supplier(SupplierID),
+    CONSTRAINT chk_product_price   CHECK (Price >= 0),
+    CONSTRAINT chk_product_stock   CHECK (StockQuantity >= 0),
+    CONSTRAINT chk_product_rating  CHECK (Rating BETWEEN 0 AND 5),
+    CONSTRAINT chk_product_avail   CHECK (IsAvailable IN ('Y','N'))
+);
+
+CREATE TABLE Discount (
+    DiscountID     NUMBER,
+    Code           VARCHAR2(30)  NOT NULL,
+    DiscountType   VARCHAR2(15)  NOT NULL,
+    Value          NUMBER(10,2)  NOT NULL,
+    EndDate        DATE          NOT NULL,
+    UsageLimit     NUMBER(10)    DEFAULT 1,
+    CONSTRAINT pk_discount      PRIMARY KEY (DiscountID),
+    CONSTRAINT uq_discount_code UNIQUE (Code),
+    CONSTRAINT chk_disc_type    CHECK (DiscountType IN ('Percentage','Fixed','FreeShipping')),
+    CONSTRAINT chk_disc_value   CHECK (Value >= 0),
+    CONSTRAINT chk_disc_pct     CHECK (DiscountType != 'Percentage' OR Value <= 100)
+);
+
+CREATE TABLE ShippingAddress (
+    AddressID  NUMBER,
+    CustomerID NUMBER        NOT NULL,
+    Street     VARCHAR2(200) NOT NULL,
+    City       VARCHAR2(50)  NOT NULL,
+    CONSTRAINT pk_address       PRIMARY KEY (AddressID),
+    CONSTRAINT fk_addr_customer FOREIGN KEY (CustomerID) REFERENCES Customer(CustomerID) ON DELETE CASCADE
+);
+
+CREATE TABLE Order_Header (
+    OrderID           NUMBER,
+    CustomerID        NUMBER        NOT NULL,
+    OrderDate         DATE          DEFAULT SYSDATE,
+    TotalAmount       NUMBER(12,2)  NOT NULL,
+    Status            VARCHAR2(20)  DEFAULT 'Pending',
+    ShippingAddressID NUMBER,
+    PaymentID         NUMBER,
+    DiscountID        NUMBER,
+    CONSTRAINT pk_order          PRIMARY KEY (OrderID),
+    CONSTRAINT fk_order_customer FOREIGN KEY (CustomerID)        REFERENCES Customer(CustomerID),
+    CONSTRAINT fk_order_address  FOREIGN KEY (ShippingAddressID) REFERENCES ShippingAddress(AddressID),
+    CONSTRAINT fk_order_discount FOREIGN KEY (DiscountID)        REFERENCES Discount(DiscountID),
+    CONSTRAINT chk_order_status  CHECK (Status IN ('Pending','Confirmed','Processing','Shipped','Delivered','Cancelled','Refunded')),
+    CONSTRAINT chk_order_amount  CHECK (TotalAmount >= 0)
+);
+
+CREATE TABLE OrderItem (
+    OrderItemID NUMBER,
+    OrderID     NUMBER       NOT NULL,
+    ProductID   NUMBER       NOT NULL,
+    Quantity    NUMBER(10)   NOT NULL,
+    UnitPrice   NUMBER(10,2) NOT NULL,
+    Discount    NUMBER(5,2)  DEFAULT 0,
+    Subtotal    NUMBER(12,2) NOT NULL,
+    CONSTRAINT pk_orderitem    PRIMARY KEY (OrderItemID),
+    CONSTRAINT fk_oi_order     FOREIGN KEY (OrderID)   REFERENCES Order_Header(OrderID) ON DELETE CASCADE,
+    CONSTRAINT fk_oi_product   FOREIGN KEY (ProductID) REFERENCES Product(ProductID),
+    CONSTRAINT chk_oi_qty      CHECK (Quantity > 0),
+    CONSTRAINT chk_oi_price    CHECK (UnitPrice >= 0),
+    CONSTRAINT chk_oi_discount CHECK (Discount BETWEEN 0 AND 100),
+    CONSTRAINT chk_oi_subtotal CHECK (Subtotal >= 0)
+);
+
+CREATE TABLE Payment (
+    PaymentID     NUMBER,
+    OrderID       NUMBER        NOT NULL,
+    PaymentMethod VARCHAR2(30)  NOT NULL,
+    Amount        NUMBER(12,2)  NOT NULL,
+    Status        VARCHAR2(15)  DEFAULT 'Pending',
+    CONSTRAINT pk_payment      PRIMARY KEY (PaymentID),
+    CONSTRAINT fk_payment_order FOREIGN KEY (OrderID) REFERENCES Order_Header(OrderID),
+    CONSTRAINT chk_pay_method  CHECK (PaymentMethod IN ('CreditCard','DebitCard','BankTransfer','COD','EasyPaisa','JazzCash','Wallet')),
+    CONSTRAINT chk_pay_status  CHECK (Status IN ('Pending','Completed','Failed','Refunded')),
+    CONSTRAINT chk_pay_amount  CHECK (Amount > 0)
+);
+
+
+
+ALTER TABLE Order_Header
+    ADD CONSTRAINT fk_order_payment FOREIGN KEY (PaymentID) REFERENCES Payment(PaymentID);
+
+
+CREATE TABLE Cart (
+    CartID       NUMBER,
+    CustomerID   NUMBER        NOT NULL,
+    Status       VARCHAR2(15)  DEFAULT 'Active',
+    CONSTRAINT pk_cart        PRIMARY KEY (CartID),
+    CONSTRAINT fk_cart_customer FOREIGN KEY (CustomerID) REFERENCES Customer(CustomerID) ON DELETE CASCADE,
+    CONSTRAINT chk_cart_status CHECK (Status IN ('Active','Abandoned','CheckedOut'))
+);
+
+CREATE TABLE CartItem (
+    CartItemID    NUMBER,
+    CartID        NUMBER     NOT NULL,
+    ProductID     NUMBER     NOT NULL,
+    Quantity      NUMBER(10) NOT NULL,
+    CONSTRAINT pk_cartitem      PRIMARY KEY (CartItemID),
+    CONSTRAINT fk_ci_cart       FOREIGN KEY (CartID)    REFERENCES Cart(CartID) ON DELETE CASCADE,
+    CONSTRAINT fk_ci_product    FOREIGN KEY (ProductID) REFERENCES Product(ProductID),
+    CONSTRAINT uq_cartitem_prod UNIQUE (CartID, ProductID),
+    CONSTRAINT chk_ci_qty       CHECK (Quantity > 0)
+);
+
+
+CREATE TABLE Review (
+    ReviewID     NUMBER,
+    CustomerID   NUMBER        NOT NULL,
+    ProductID    NUMBER        NOT NULL,
+    Rating       NUMBER(2,1)   NOT NULL,
+    ReviewText   VARCHAR2(1000),
+    CONSTRAINT pk_review          PRIMARY KEY (ReviewID),
+    CONSTRAINT fk_review_customer FOREIGN KEY (CustomerID) REFERENCES Customer(CustomerID),
+    CONSTRAINT fk_review_product  FOREIGN KEY (ProductID)  REFERENCES Product(ProductID),
+    CONSTRAINT uq_review_once     UNIQUE (CustomerID, ProductID),
+    CONSTRAINT chk_review_rating  CHECK (Rating BETWEEN 1 AND 5)
+);
+
+CREATE TABLE Notification (
+    NotificationID NUMBER,
+    CustomerID     NUMBER       NOT NULL,
+    Type           VARCHAR2(30) NOT NULL,
+    Message        VARCHAR2(500) NOT NULL,
+    CONSTRAINT pk_notification   PRIMARY KEY (NotificationID),
+    CONSTRAINT fk_notif_customer FOREIGN KEY (CustomerID) REFERENCES Customer(CustomerID) ON DELETE CASCADE,
+    CONSTRAINT chk_notif_type    CHECK (Type IN ('OrderStatus','Promotion','Payment','Review','Security','System'))
+);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+INSERT INTO Customer (CustomerID, FirstName, LastName, Email, Phone, City, Country, PasswordHash, Status)
+VALUES (seq_customer.NEXTVAL, 'Ali', 'Hassan', 'ali.hassan@gmail.com', '0300-1234567', 'Karachi', 'Pakistan', 'hashed_pw_001', 'Active');
+
+INSERT INTO Customer (CustomerID, FirstName, LastName, Email, Phone, City, Country, PasswordHash, Status)
+VALUES (seq_customer.NEXTVAL, 'Sara', 'Khan', 'sara.khan@yahoo.com', '0311-9876543', 'Lahore', 'Pakistan', 'hashed_pw_002', 'Active');
+
+INSERT INTO Customer (CustomerID, FirstName, LastName, Email, Phone, City, Country, PasswordHash, Status)
+VALUES (seq_customer.NEXTVAL, 'Usman', 'Malik', 'usman.malik@hotmail.com', '0321-5554433', 'Islamabad', 'Pakistan', 'hashed_pw_003', 'Inactive');
+
+
+
+INSERT INTO Employee (EmployeeID, FirstName, LastName, Email, Role)
+VALUES (seq_employee.NEXTVAL, 'Tariq', 'Mehmood', 'tariq.admin@market.com', 'Admin');
+
+INSERT INTO Employee (EmployeeID, FirstName, LastName, Email, Role)
+VALUES (seq_employee.NEXTVAL, 'Nadia', 'Farooq', 'nadia.manager@market.com', 'Manager');
+
+INSERT INTO Employee (EmployeeID, FirstName, LastName, Email, Role)
+VALUES (seq_employee.NEXTVAL, 'Hamza', 'Yousuf', 'hamza.support@market.com', 'Support');
+
+
+
+INSERT INTO Supplier (SupplierID, CompanyName, ContactName, Email, Phone, Address, City, Country, Rating, ContractStart, ContractEnd)
+VALUES (seq_supplier.NEXTVAL, 'TechZone Pvt Ltd', 'Imran Qureshi', 'contact@techzone.pk', '021-35001234', 'Plot 12, SITE Area', 'Karachi', 'Pakistan', 4.5, DATE '2023-01-01', DATE '2025-12-31');
+
+INSERT INTO Supplier (SupplierID, CompanyName, ContactName, Email, Phone, Address, City, Country, Rating, ContractStart, ContractEnd)
+VALUES (seq_supplier.NEXTVAL, 'FashionHub Traders', 'Sana Mirza', 'info@fashionhub.pk', '042-37001122', 'Main Boulevard, Gulberg', 'Lahore', 'Pakistan', 4.2, DATE '2023-03-15', DATE '2025-06-30');
+
+INSERT INTO Supplier (SupplierID, CompanyName, ContactName, Email, Phone, Address, City, Country, Rating, ContractStart, ContractEnd)
+VALUES (seq_supplier.NEXTVAL, 'HomeGoods Wholesale', 'Riaz Ahmed', 'riaz@homegoods.pk', '051-2800555', 'I-9 Industrial Area', 'Islamabad', 'Pakistan', 3.8, DATE '2022-06-01', DATE '2024-12-31');
+
+
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Electronics', NULL);
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Fashion', NULL);
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Home & Living', NULL);
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Mobile Phones', 1);
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Men Clothing', 2);
+
+INSERT INTO Category (CategoryID, CategoryName, ParentCategoryID)
+VALUES (seq_category.NEXTVAL, 'Kitchen Appliances', 3);
+
+
+
+INSERT INTO Product (ProductID, ProductName, Price, StockQuantity, CategoryID, SupplierID, Rating, IsAvailable)
+VALUES (seq_product.NEXTVAL, 'Samsung Galaxy A55', 89999, 50, 4, 1, 4.3, 'Y');
+
+INSERT INTO Product (ProductID, ProductName, Price, StockQuantity, CategoryID, SupplierID, Rating, IsAvailable)
+VALUES (seq_product.NEXTVAL, 'Men Casual Kurta', 2500, 200, 5, 2, 4.0, 'Y');
+
+INSERT INTO Product (ProductID, ProductName, Price, StockQuantity, CategoryID, SupplierID, Rating, IsAvailable)
+VALUES (seq_product.NEXTVAL, 'Anex Juicer Blender', 5999, 80, 6, 3, 3.9, 'Y');
+
+
+
+INSERT INTO Discount (DiscountID, Code, DiscountType, Value, EndDate, UsageLimit)
+VALUES (seq_discount.NEXTVAL, 'EID25', 'Percentage', 25, DATE '2025-04-15', 500);
+
+INSERT INTO Discount (DiscountID, Code, DiscountType, Value, EndDate, UsageLimit)
+VALUES (seq_discount.NEXTVAL, 'FLAT500', 'Fixed', 500, DATE '2025-06-30', 200);
+
+INSERT INTO Discount (DiscountID, Code, DiscountType, Value, EndDate, UsageLimit)
+VALUES (seq_discount.NEXTVAL, 'FREESHIP', 'FreeShipping', 0, DATE '2025-12-31', 1000);
+
+
+
+INSERT INTO ShippingAddress (AddressID, CustomerID, Street, City)
+VALUES (seq_address.NEXTVAL, 1, 'House 5, Block 3, PECHS', 'Karachi');
+
+INSERT INTO ShippingAddress (AddressID, CustomerID, Street, City)
+VALUES (seq_address.NEXTVAL, 2, 'Flat 12, DHA Phase 4', 'Lahore');
+
+INSERT INTO ShippingAddress (AddressID, CustomerID, Street, City)
+VALUES (seq_address.NEXTVAL, 3, 'Street 7, F-10 Markaz', 'Islamabad');
+
+
+
+INSERT INTO Order_Header (OrderID, CustomerID, OrderDate, TotalAmount, Status, ShippingAddressID, PaymentID, DiscountID)
+VALUES (seq_order.NEXTVAL, 1, DATE '2024-12-01', 89999, 'Delivered', 1, NULL, NULL);
+
+INSERT INTO Order_Header (OrderID, CustomerID, OrderDate, TotalAmount, Status, ShippingAddressID, PaymentID, DiscountID)
+VALUES (seq_order.NEXTVAL, 2, DATE '2024-12-10', 2500, 'Shipped', 2, NULL, 2);
+
+INSERT INTO Order_Header (OrderID, CustomerID, OrderDate, TotalAmount, Status, ShippingAddressID, PaymentID, DiscountID)
+VALUES (seq_order.NEXTVAL, 3, DATE '2025-01-05', 5999, 'Pending', 3, NULL, 1);
+
+
+
+INSERT INTO Payment (PaymentID, OrderID, PaymentMethod, Amount, Status)
+VALUES (seq_payment.NEXTVAL, 1, 'JazzCash', 89999, 'Completed');
+
+INSERT INTO Payment (PaymentID, OrderID, PaymentMethod, Amount, Status)
+VALUES (seq_payment.NEXTVAL, 2, 'CreditCard', 2500, 'Completed');
+
+INSERT INTO Payment (PaymentID, OrderID, PaymentMethod, Amount, Status)
+VALUES (seq_payment.NEXTVAL, 3, 'COD', 5999, 'Pending');
+
+
+
+UPDATE Order_Header SET PaymentID = 1 WHERE OrderID = 1;
+UPDATE Order_Header SET PaymentID = 2 WHERE OrderID = 2;
+UPDATE Order_Header SET PaymentID = 3 WHERE OrderID = 3;
+
+
+
+INSERT INTO OrderItem (OrderItemID, OrderID, ProductID, Quantity, UnitPrice, Discount, Subtotal)
+VALUES (seq_orderitem.NEXTVAL, 1, 1, 1, 89999, 0, 89999);
+
+INSERT INTO OrderItem (OrderItemID, OrderID, ProductID, Quantity, UnitPrice, Discount, Subtotal)
+VALUES (seq_orderitem.NEXTVAL, 2, 2, 1, 2500, 0, 2500);
+
+INSERT INTO OrderItem (OrderItemID, OrderID, ProductID, Quantity, UnitPrice, Discount, Subtotal)
+VALUES (seq_orderitem.NEXTVAL, 3, 3, 1, 5999, 0, 5999);
+
+
+
+INSERT INTO Cart (CartID, CustomerID, Status)
+VALUES (seq_cart.NEXTVAL, 1, 'CheckedOut');
+
+INSERT INTO Cart (CartID, CustomerID, Status)
+VALUES (seq_cart.NEXTVAL, 2, 'Abandoned');
+
+INSERT INTO Cart (CartID, CustomerID, Status)
+VALUES (seq_cart.NEXTVAL, 3, 'Active');
+
+
+
+INSERT INTO CartItem (CartItemID, CartID, ProductID, Quantity)
+VALUES (seq_cartitem.NEXTVAL, 2, 1, 1);
+
+INSERT INTO CartItem (CartItemID, CartID, ProductID, Quantity)
+VALUES (seq_cartitem.NEXTVAL, 2, 2, 2);
+
+INSERT INTO CartItem (CartItemID, CartID, ProductID, Quantity)
+VALUES (seq_cartitem.NEXTVAL, 3, 3, 1);
+
+
+
+INSERT INTO Review (ReviewID, CustomerID, ProductID, Rating, ReviewText)
+VALUES (seq_review.NEXTVAL, 1, 1, 4.5, 'Great phone, fast delivery. Battery life is excellent.');
+
+INSERT INTO Review (ReviewID, CustomerID, ProductID, Rating, ReviewText)
+VALUES (seq_review.NEXTVAL, 2, 2, 4.0, 'Good quality kurta, stitching is neat and fabric is comfortable.');
+
+INSERT INTO Review (ReviewID, CustomerID, ProductID, Rating, ReviewText)
+VALUES (seq_review.NEXTVAL, 3, 3, 4.0, 'Blender works great, very easy to clean.');
+
+
+
+INSERT INTO Notification (NotificationID, CustomerID, Type, Message)
+VALUES (seq_notif.NEXTVAL, 1, 'OrderStatus', 'Your order #1 has been delivered successfully.');
+
+INSERT INTO Notification (NotificationID, CustomerID, Type, Message)
+VALUES (seq_notif.NEXTVAL, 2, 'Payment', 'Payment of PKR 2,500 confirmed via CreditCard for order #2.');
+
+INSERT INTO Notification (NotificationID, CustomerID, Type, Message)
+VALUES (seq_notif.NEXTVAL, 3, 'Promotion', 'Use code FLAT500 for PKR 500 off on your next order!');
+
+commit;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+SELECT oh.OrderID, c.FirstName||' '||c.LastName AS CustomerName,
+    c.City, p.ProductName, oi.Quantity, oi.UnitPrice,
+    oi.Discount AS DiscountPct, oi.Subtotal, oh.Status, oh.OrderDate
+FROM Order_Header oh
+JOIN Customer  c  ON c.CustomerID = oh.CustomerID
+JOIN OrderItem oi ON oi.OrderID   = oh.OrderID
+JOIN Product   p  ON p.ProductID  = oi.ProductID
+ORDER BY oh.OrderID, oi.OrderItemID;
+
+
+
+
+sqlSELECT c.CustomerID, c.FirstName||' '||c.LastName AS CustomerName,
+    c.City, COUNT(DISTINCT oh.OrderID) AS TotalOrders,
+    NVL(SUM(oh.TotalAmount),0) AS TotalSpent,
+    NVL(ROUND(AVG(oh.TotalAmount),2),0) AS AvgOrderValue, c.Status
+FROM Customer c
+LEFT JOIN Order_Header oh ON oh.CustomerID = c.CustomerID
+    AND oh.Status NOT IN ('Cancelled','Refunded')
+GROUP BY c.CustomerID, c.FirstName, c.LastName, c.City, c.Status
+ORDER BY TotalSpent DESC;
+
+
+
+
+
+sqlSELECT p.ProductID, p.ProductName, cat.CategoryName,
+    p.Rating, p.Price, p.StockQuantity
+FROM Product p
+JOIN Category cat ON cat.CategoryID = p.CategoryID
+WHERE p.Rating > (SELECT AVG(Rating) FROM Product WHERE IsAvailable = 'Y')
+ORDER BY p.Rating DESC;
+
+
+
+
+sqlSELECT s.SupplierID, s.CompanyName, s.Country,
+    COUNT(DISTINCT p.ProductID) AS ProductsSupplied,
+    ROUND(AVG(p.Rating),2) AS AvgProductRating,
+    SUM(oi.Subtotal) AS TotalRevenue, s.Rating AS ContractRating
+FROM Supplier s
+LEFT JOIN Product      p  ON p.SupplierID = s.SupplierID
+LEFT JOIN OrderItem    oi ON oi.ProductID = p.ProductID
+LEFT JOIN Order_Header oh ON oh.OrderID   = oi.OrderID
+    AND oh.Status NOT IN ('Cancelled','Refunded')
+GROUP BY s.SupplierID, s.CompanyName, s.Country, s.Rating
+ORDER BY TotalRevenue DESC NULLS LAST;
+
+
+
+
+
+
+
+
+
+sqlSELECT TO_CHAR(oh.OrderDate,'YYYY-MM') AS YearMonth,
+    COUNT(oh.OrderID) AS TotalOrders,
+    COUNT(DISTINCT oh.CustomerID) AS UniqueCustomers,
+    SUM(oh.TotalAmount) AS GrossRevenue,
+    ROUND(AVG(oh.TotalAmount),2) AS AvgOrderValue,
+    SUM(CASE WHEN oh.Status='Delivered' THEN 1 ELSE 0 END) AS DeliveredOrders,
+    SUM(CASE WHEN oh.Status='Cancelled' THEN 1 ELSE 0 END) AS CancelledOrders
+FROM Order_Header oh
+GROUP BY TO_CHAR(oh.OrderDate,'YYYY-MM')
+ORDER BY YearMonth DESC;
+
+
+
+
+
+
+
+
+
+sqlSELECT DISTINCT c.CustomerID, c.FirstName||' '||c.LastName AS CustomerName, c.Email
+FROM Customer c
+WHERE EXISTS (SELECT 1 FROM Review r WHERE r.CustomerID = c.CustomerID)
+AND NOT EXISTS (
+    SELECT 1 FROM Notification n
+    WHERE n.CustomerID = c.CustomerID AND n.Type = 'Promotion'
+);
+
+
+
+
+
+sqlSELECT d.Code, d.DiscountType, d.Value AS DiscountValue,
+    COUNT(oh.OrderID) AS TimesUsedInOrders,
+    ROUND(SUM(oh.TotalAmount),2) AS RevenueWithDiscount,
+    d.UsageLimit, d.EndDate
+FROM Discount d
+LEFT JOIN Order_Header oh ON oh.DiscountID = d.DiscountID
+GROUP BY d.DiscountID, d.Code, d.DiscountType, d.Value, d.UsageLimit, d.EndDate
+ORDER BY TimesUsedInOrders DESC;
